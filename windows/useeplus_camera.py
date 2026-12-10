@@ -11,6 +11,9 @@ Usage:
         for frame in cam.frames():      # frame = BGR numpy array (H,W,3)
             ...
 """
+import threading
+import warnings
+
 import usb.core
 import usb.util
 import libusb_package
@@ -20,6 +23,8 @@ import cv2
 VID, PID = 0x2CE3, 0x3828
 INTF, ALT = 1, 1
 EP_OUT, EP_IN = 0x01, 0x81
+IAP_INTF, IAP_EP_IN = 0, 0x82   # Apple accessory interface
+IAP_READ_MS = 500        # how long close() can wait for the iAP reader
 
 CMD_MFI  = bytes([0xFF, 0x55, 0xFF, 0x55, 0xEE, 0x10])
 CMD_OPEN = bytes([0xBB, 0xAA, 0x05, 0x00, 0x00])   # latch / start stream
@@ -36,6 +41,8 @@ class UseePlusCamera:
         self.dev = None
         self._buf = bytearray()
         self._stalls = 0
+        self._iap_thread = None
+        self._iap_stop = threading.Event()
 
     # -- lifecycle -------------------------------------------------------
     def open(self):
@@ -47,6 +54,7 @@ class UseePlusCamera:
                 "WinUSB bound to Interface 1 via Zadig?")
         usb.util.claim_interface(self.dev, INTF)
         self.dev.set_interface_altsetting(interface=INTF, alternate_setting=ALT)
+        self._start_iap_reader()
         self._handshake()
         return self
 
@@ -61,6 +69,7 @@ class UseePlusCamera:
                 self._write(CMD_STOP)
             except usb.core.USBError:
                 pass
+            self._stop_iap_reader()
             usb.util.release_interface(self.dev, INTF)
             usb.util.dispose_resources(self.dev)
             self.dev = None
@@ -70,6 +79,38 @@ class UseePlusCamera:
 
     def __exit__(self, *exc):
         self.close()
+
+    # -- iAP interface ----------------------------------------------------
+    def _start_iap_reader(self):
+        """Read the iAP interface in the background. The camera sends a message
+        there about once a second, and the video stalls if nobody reads it."""
+        try:
+            usb.util.claim_interface(self.dev, IAP_INTF)
+        except (usb.core.USBError, NotImplementedError) as error:
+            warnings.warn(f"Cannot claim the iAP interface ({error}); expect a "
+                          "stall every 1.5 s. See windows/README.md.")
+            return
+        self._iap_stop.clear()
+        self._iap_thread = threading.Thread(target=self._drain_iap, daemon=True)
+        self._iap_thread.start()
+
+    def _drain_iap(self):
+        # The messages are only read, never answered.
+        while not self._iap_stop.is_set():
+            try:
+                self.dev.read(IAP_EP_IN, 512, timeout=IAP_READ_MS)
+            except usb.core.USBTimeoutError:
+                continue
+            except usb.core.USBError:
+                return
+
+    def _stop_iap_reader(self):
+        if self._iap_thread is None:
+            return
+        self._iap_stop.set()
+        self._iap_thread.join()
+        self._iap_thread = None
+        usb.util.release_interface(self.dev, IAP_INTF)
 
     # -- low level -------------------------------------------------------
     def _write(self, data, timeout=800):
