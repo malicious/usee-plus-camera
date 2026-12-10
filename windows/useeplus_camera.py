@@ -32,7 +32,7 @@ SOI, EOI   = b"\xff\xd8", b"\xff\xd9"
 
 
 class UseePlusCamera:
-    def __init__(self, read_timeout=500):
+    def __init__(self, read_timeout=2000):
         self.read_timeout = read_timeout
         self.dev = None
         self._buf = bytearray()
