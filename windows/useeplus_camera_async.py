@@ -49,6 +49,19 @@ RES = {0x01: (320, 240), 0x02: (480, 480), 0x04: (640, 480), 0x08: (1280, 720),
        0x10: (1280, 960), 0x20: (1920, 1080), 0x40: (1920, 1440), 0x80: (2592, 1944)}
 
 
+def _has_bulk(settings, number, alternate, addresses):
+    """Whether that interface setting has bulk endpoints at all the addresses."""
+    return any(
+        setting.getNumber() == number
+        and setting.getAlternateSetting() == alternate
+        and addresses.issubset(
+            ep.getAddress() for ep in setting.iterEndpoints()
+            if (ep.getAttributes() & 0x03) == 2
+        )
+        for setting in settings
+    )
+
+
 class UseePlusCameraAsync:
     def __init__(self, num_transfers=16, timeout_ms=2000):
         self.num_transfers = num_transfers
@@ -89,14 +102,13 @@ class UseePlusCameraAsync:
             if self.handle is None:
                 raise RuntimeError(f"{VID:04X}:{PID:04X} not found / WinUSB not bound")
 
-            self._raw_yuyv = any(
-                setting.getNumber() == 0
-                and setting.getAlternateSetting() == 0
-                and {RAW_EP_OUT, RAW_EP_IN}.issubset(
-                    ep.getAddress() for ep in setting.iterEndpoints()
-                    if (ep.getAttributes() & 0x03) == 2
-                )
-                for setting in self.handle.getDevice().iterSettings()
+            # Check for the JPEG endpoints (0x81/0x01) on interface 1 first, and
+            # pick raw mode only if they are absent: some JPEG cameras also have
+            # 0x82/0x02 on interface 0, their iAP (Apple accessory) interface.
+            settings = list(self.handle.getDevice().iterSettings())
+            self._raw_yuyv = (
+                not _has_bulk(settings, INTF, ALT, {EP_OUT, EP_IN})
+                and _has_bulk(settings, 0, 0, {RAW_EP_OUT, RAW_EP_IN})
             )
             interface = 0 if self._raw_yuyv else INTF
             self.handle.claimInterface(interface)
