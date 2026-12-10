@@ -13,6 +13,7 @@ import io
 import time
 import threading
 import queue
+import warnings
 import libusb_package
 
 # point usb1 at the bundled libusb-1.0.dll before importing it
@@ -25,6 +26,7 @@ from PIL import Image  # noqa: E402  (used to validate JPEG completeness)
 VID, PID = 0x2CE3, 0x3828
 INTF, ALT = 1, 1
 EP_OUT, EP_IN = 0x01, 0x81
+IAP_INTF, IAP_EP_IN = 0, 0x82   # Apple accessory interface
 
 CMD_MFI  = bytes([0xFF, 0x55, 0xFF, 0x55, 0xEE, 0x10])
 CMD_OPEN = bytes([0xBB, 0xAA, 0x05, 0x00, 0x00])
@@ -51,6 +53,7 @@ class UseePlusCameraAsync:
         self.timeout_ms = timeout_ms
         self.ctx = usb1.USBContext()
         self.handle = None
+        self._iap_claimed = False
         self._buf = bytearray()
         self._q = queue.Queue(maxsize=4)   # raw JPEG bytes; small = low latency
         self._transfers = []
@@ -83,6 +86,8 @@ class UseePlusCameraAsync:
             raise RuntimeError(f"{VID:04X}:{PID:04X} not found / WinUSB not bound")
         self.handle.claimInterface(INTF)
         self.handle.setInterfaceAltSetting(INTF, ALT)
+        self._running = True            # the iAP callback checks it
+        self._read_iap()
         self._write(CMD_MFI)
         try:
             self.handle.bulkRead(EP_IN, READ_SIZE, timeout=300)
@@ -126,6 +131,7 @@ class UseePlusCameraAsync:
                 self.handle.releaseInterface(INTF)
             except Exception:
                 pass
+            self._release_iap()
             self.handle.close()
             self.handle = None
         try:
@@ -138,6 +144,40 @@ class UseePlusCameraAsync:
 
     def __exit__(self, *exc):
         self.close()
+
+    # -- iAP interface ----------------------------------------------------
+    def _read_iap(self):
+        """Keep a read pending on the iAP interface. The camera sends a message
+        there about once a second, and the video stalls if nobody reads it."""
+        try:
+            self.handle.claimInterface(IAP_INTF)
+        except usb1.USBError as error:
+            warnings.warn(f"Cannot claim the iAP interface ({error}); expect a "
+                          "stall every 1.5 s. See windows/README.md.")
+            return
+        self._iap_claimed = True
+        t = self.handle.getTransfer()
+        t.setBulk(IAP_EP_IN, 512, callback=self._on_iap_transfer,
+                  timeout=self.timeout_ms)
+        t.submit()
+        self._transfers.append(t)
+
+    def _on_iap_transfer(self, transfer):
+        # The messages are only read, never answered.
+        ok = (usb1.TRANSFER_COMPLETED, usb1.TRANSFER_TIMED_OUT)
+        if self._running and transfer.getStatus() in ok:
+            try:
+                transfer.submit()
+            except usb1.USBError:
+                pass
+
+    def _release_iap(self):
+        if self._iap_claimed:
+            try:
+                self.handle.releaseInterface(IAP_INTF)
+            except usb1.USBError:
+                pass
+            self._iap_claimed = False
 
     # -- io --------------------------------------------------------------
     def _write(self, data):
@@ -187,6 +227,7 @@ class UseePlusCameraAsync:
                 self.handle.releaseInterface(INTF)
             except Exception:
                 pass
+            self._release_iap()
             try:
                 self.handle.close()
             except Exception:
@@ -199,6 +240,7 @@ class UseePlusCameraAsync:
             raise RuntimeError("device vanished during reopen")
         self.handle.claimInterface(INTF)
         self.handle.setInterfaceAltSetting(INTF, ALT)
+        self._read_iap()
         self._buf.clear()               # stale half-frame must not survive
         self._write(CMD_MFI)
         try:
