@@ -85,7 +85,7 @@ class UseePlusCameraAsync:
         self.handle.setInterfaceAltSetting(INTF, ALT)
         self._write(CMD_MFI)
         try:
-            self.handle.bulkRead(EP_IN, 64, timeout=300)
+            self.handle.bulkRead(EP_IN, READ_SIZE, timeout=300)
         except usb1.USBError:
             pass
         self._write(CMD_OPEN)
@@ -202,7 +202,7 @@ class UseePlusCameraAsync:
         self._buf.clear()               # stale half-frame must not survive
         self._write(CMD_MFI)
         try:
-            self.handle.bulkRead(EP_IN, 64, timeout=300)
+            self.handle.bulkRead(EP_IN, READ_SIZE, timeout=300)
         except usb1.USBError:
             pass
         self._write(CMD_OPEN)

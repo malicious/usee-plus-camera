@@ -53,7 +53,7 @@ class UseePlusCamera:
 
     def _handshake(self):
         self._write(CMD_MFI)
-        self._read(64)               # ignored wake reply (may time out)
+        self._read()                 # ignored wake reply (may time out)
         self._write(CMD_OPEN)        # start streaming
 
     def close(self):
