@@ -36,7 +36,8 @@ command set, and the framing are in **[windows/PROTOCOL.md](windows/PROTOCOL.md)
 ## Quick start
 
 1. **One-time:** with [Zadig](https://zadig.akeo.ie/), bind **WinUSB** to
-   `com.useeplus.protocol (Interface 1)` (USB ID `2CE3 3828`). Reversible in Device Manager.
+   `com.useeplus.protocol (Interface 1)` and `iAP Interface (Interface 0)`
+   (USB ID `2CE3 3828`). Reversible in Device Manager.
 2. **Run:** download `UseePlusCamera.exe` from this repo's **Releases** and run it —
    or from source: `pip install -r windows/requirements.txt` then `python windows/usee_app.py`.
 

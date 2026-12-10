@@ -6,10 +6,12 @@ Userspace Windows driver + live viewer for the i4season inspection camera
 
 ## One-time setup
 
-1. **Bind WinUSB to Interface 1** with [Zadig](https://zadig.akeo.ie/):
+1. **Bind WinUSB to Interfaces 1 and 0** with [Zadig](https://zadig.akeo.ie/):
    - Options -> List All Devices
-   - Select **`com.useeplus.protocol (Interface 1)`** (USB ID `2CE3 3828`) — NOT the iAP interface
+   - Select **`com.useeplus.protocol (Interface 1)`** (USB ID `2CE3 3828`)
    - Target driver `WinUSB` -> Install/Replace Driver
+   - Do the same for **`iAP Interface (Interface 0)`**; the driver reads it to stop
+     a stall every 1.5 s
    - Reversible later via Device Manager -> Uninstall device (delete driver).
 
 2. **Python deps** (Python 3.11+):

@@ -132,7 +132,7 @@ earlier "~600 ms stalls, likely dim scene" conclusion was wrong.
 `max == p50`. Not one stall. Throughput ~0.06 MB/s = 0.15% of USB high-speed,
 so nothing here is bandwidth-limited.
 
-### The Windows throttle (OPEN ISSUE)
+### The Windows throttle
 Under WinUSB/libusb the same device, cable and sniffer yields **~7.3 fps** with a
 rigid periodic dropout. Characterised precisely:
 
@@ -155,7 +155,6 @@ Ruled out by direct experiment (each tested against the 1.53 s / 630 ms signatur
 | JPEG carve pair-loss | fixed; stalls persist |
 | `CMD_PULL` poking | removed; stalls persist |
 | MFi probe on ep 0x01 vs 0x02 | A/B tested - no effect |
-| host not servicing iAP interface | reference app doesn't either - ruled out |
 | in-flight transfers (16/8/4/2) | no effect |
 | read size (944 / 0x4000 / 0x4400 / 0x8800) | no effect |
 | transfer timeout (500 / 2000 / 5000 ms) | no effect |
@@ -163,9 +162,10 @@ Ruled out by direct experiment (each tested against the 1.53 s / 630 ms signatur
 
 Wire behaviour of the two hosts is near-identical (Windows 1726 IN/s vs Android
 1697 IN/s, same endpoint, same commands), yet only Windows provokes the abort.
-**Root cause unknown.** The remaining untested dimension is fine-grained host
-transfer *retirement timing*, which is below this sniffer's resolution and would
-need submission-level instrumentation rather than more capture.
+
+**Cause: the iAP interface going unread** (measured on macOS). Reading endpoint
+0x82 on interface 0 while video streams stops the stalls. The messages are only
+read, not answered.
 
 Note: keep the transfer timeout comfortably above 630 ms. `timeout_ms=500` is
 shorter than the stall, so every stall times out the transfers and throughput
@@ -198,9 +198,6 @@ drops to ~5 fps.
 ## Still unknown
 2. GET_ALLINFO exact request bytes (CID 5 devinfo never observed in a capture —
    the reference app doesn't request it during normal preview).
-5. **Root cause of the 1.53 s / 630 ms Windows throttle** (see Frame rate above).
-   Everything the driver controls has been eliminated; the device aborts frames
-   mid-transmission only under WinUSB/libusb, never under Android.
 6. Undocumented `byte[7]` flag bits: values `0x80` and `0x40` observed on a small
    number of packets. The documented map only covers bits 0-4.
 
