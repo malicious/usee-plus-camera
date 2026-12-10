@@ -23,7 +23,6 @@ EP_OUT, EP_IN = 0x01, 0x81
 
 CMD_MFI  = bytes([0xFF, 0x55, 0xFF, 0x55, 0xEE, 0x10])
 CMD_OPEN = bytes([0xBB, 0xAA, 0x05, 0x00, 0x00])   # latch / start stream
-CMD_PULL = bytes([0xBB, 0xAA, 0x06, 0x00, 0x00])   # nudge next chunk
 CMD_STOP = bytes([0xBB, 0xAA, 0x08, 0x00, 0x00])
 
 PKT_HEADER = 12          # 8-byte transport header + 4-byte rotating tag
@@ -91,7 +90,8 @@ class UseePlusCamera:
             self._stalls = 0
         else:
             self._stalls += 1
-            self._write(CMD_PULL if self._stalls % 2 else CMD_OPEN)
+            if self._stalls % 2 == 0:
+                self._write(CMD_OPEN)
 
     def _carve(self):
         """Return one raw JPEG (bytes) if a full SOI..EOI is buffered, else None."""
